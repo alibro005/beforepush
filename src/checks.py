@@ -4,6 +4,8 @@ from enum import Enum
 import git
 from sizes import format_file_size
 
+MAX_COMMIT_SUBJECT_LENGTH = 72
+
 
 class CheckStatus(Enum):
     PASS = "pass"
@@ -180,9 +182,54 @@ def check_target_branch(target: str) -> CheckResult:
     )
 
 
+def check_commit_messages(target: str) -> CheckResult:
+    """Check subjects for commits on the current branch that are ahead of target."""
+    try:
+        commits = git.get_commits_ahead(target)
+    except RuntimeError as exc:
+        return CheckResult(
+            name="Commit messages",
+            status=CheckStatus.FAIL,
+            message=f"Could not inspect commit messages against '{target}': {exc}",
+        )
+
+    invalid = []
+    for commit_hash, subject in commits:
+        if not subject:
+            invalid.append(
+                f"- {commit_hash}: subject is empty; add a non-empty subject."
+            )
+        elif len(subject) > MAX_COMMIT_SUBJECT_LENGTH:
+            invalid.append(
+                f"- {commit_hash}: subject is {len(subject)} characters "
+                f"(maximum {MAX_COMMIT_SUBJECT_LENGTH}); shorten it."
+            )
+
+    if invalid:
+        return CheckResult(
+            name="Commit messages",
+            status=CheckStatus.FAIL,
+            message="\n".join(invalid),
+        )
+
+    if not commits:
+        message = f"No commits ahead of '{target}' to check."
+    else:
+        message = (
+            "All commit subjects are non-empty and at most "
+            f"{MAX_COMMIT_SUBJECT_LENGTH} characters."
+        )
+    return CheckResult(
+        name="Commit messages",
+        status=CheckStatus.PASS,
+        message=message,
+    )
+
+
 def run_checks(
     target: str,
     max_file_size: int = 5 * 1024 * 1024,
+    check_commit_messages_enabled: bool = False,
 ) -> list[CheckResult]:
     """Run all repository readiness checks."""
     repository = check_git_repository()
@@ -197,7 +244,7 @@ def run_checks(
             ),
         ]
 
-    return [
+    results = [
         repository,
         check_current_branch(),
         check_working_tree(),
@@ -205,3 +252,6 @@ def run_checks(
         check_upstream_branch(),
         check_target_branch(target),
     ]
+    if check_commit_messages_enabled:
+        results.append(check_commit_messages(target))
+    return results

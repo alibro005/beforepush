@@ -48,6 +48,22 @@ beforepush --max-file-size 5242880
 
 The warning lists every oversized staged file and does not block the command.
 
+## Commit Message Check
+
+Commit-message validation is opt-in. Use `--check-commit-messages` to check only
+commits reachable from your current branch that are not reachable from the target
+branch:
+
+```bash
+beforepush --check-commit-messages
+beforepush --target develop --check-commit-messages
+```
+
+The check requires each commit subject to be non-empty and no longer than 72
+characters. A failing check reports each affected commit hash and explains how
+to fix its subject. Its **FAIL** status makes BeforePush exit non-zero, just like
+other failed checks. Without this option, commit messages are not checked.
+
 ## Command-Line Options
 
 To see all available options:

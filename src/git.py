@@ -114,6 +114,20 @@ def get_behind_count(target: str) -> int:
     return int(output)
 
 
+def get_commits_ahead(target: str) -> list[tuple[str, str]]:
+    """Return commit hashes and subjects reachable from HEAD but not target."""
+    output = run_git_command(
+        "log",
+        "--format=%H%x00%s",
+        f"{target}..HEAD",
+    )
+    commits = []
+    for line in output.splitlines():
+        commit_hash, subject = line.split("\0", 1)
+        commits.append((commit_hash, subject))
+    return commits
+
+
 def branch_exists(name: str) -> bool:
     """Return whether a Git ref that resolves to a commit exists."""
     result = subprocess.run(

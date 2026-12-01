@@ -48,6 +48,15 @@ def main() -> int:
     )
 
     parser.add_argument(
+        "--check-commit-messages",
+        action="store_true",
+        help=(
+            "Check subjects for commits ahead of the target branch "
+            "(non-empty and at most 72 characters)."
+        ),
+    )
+
+    parser.add_argument(
         "--version",
         action="version",
         version=f"beforepush {version('before-push')}",
@@ -73,7 +82,14 @@ def main() -> int:
 
         return 0
 
-    results = run_checks(args.target, args.max_file_size)
+    if args.check_commit_messages:
+        results = run_checks(
+            args.target,
+            args.max_file_size,
+            check_commit_messages_enabled=True,
+        )
+    else:
+        results = run_checks(args.target, args.max_file_size)
     display_results(results, args.target, verbose=args.verbose)
 
     return int(any(result.status == CheckStatus.FAIL for result in results))
