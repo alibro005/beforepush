@@ -314,6 +314,38 @@ def test_install_pre_push_hook_is_idempotent(tmp_path, monkeypatch):
     assert "already installed" in message.lower()
 
 
+def test_install_pre_push_hook_migrates_existing_legacy_hook(tmp_path, monkeypatch):
+    subprocess.run(
+        ["git", "init"],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    hook_path = tmp_path / ".git" / "hooks" / "pre-push"
+    legacy_content = """#!/bin/sh
+# Installed by BeforePush
+beforepush
+my-other-hook
+exit $?
+"""
+    hook_path.write_text(legacy_content, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+
+    message = git.install_pre_push_hook()
+
+    assert "updated" in message.lower()
+    assert hook_path.read_text(encoding="utf-8") == legacy_content.replace(
+        "beforepush\n",
+        "beforepush --pre-push\n",
+        1,
+    )
+    assert "my-other-hook\n" in hook_path.read_text(encoding="utf-8")
+
+    already_installed = git.install_pre_push_hook()
+    assert "already installed" in already_installed.lower()
+
+
 def test_uninstall_pre_push_hook(tmp_path, monkeypatch):
     subprocess.run(
         ["git", "init"],

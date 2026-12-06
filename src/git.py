@@ -353,6 +353,16 @@ def install_pre_push_hook() -> str:
 
     if hook_path.exists():
         if is_beforepush_hook(hook_path):
+            content = hook_path.read_text(encoding="utf-8")
+            migrated_content, replacements = re.subn(
+                r"(?m)^beforepush(?=\r?$)",
+                "beforepush --pre-push",
+                content,
+                count=1,
+            )
+            if replacements:
+                hook_path.write_text(migrated_content, encoding="utf-8")
+                return f"BeforePush pre-push hook updated at {hook_path}."
             return "BeforePush pre-push hook is already installed."
 
         return (

@@ -11,7 +11,7 @@ GITHUB_TOKEN = re.compile(
 )
 SLACK_TOKEN = re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}")
 PRIVATE_KEY_HEADER = re.compile(
-    r"-----BEGIN [^-]+ PRIVATE KEY-----",
+    r"-----BEGIN(?: [^-]+)? PRIVATE KEY-----",
     re.IGNORECASE,
 )
 GENERIC_CREDENTIAL = re.compile(

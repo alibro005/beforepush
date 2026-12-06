@@ -172,7 +172,8 @@ def test_conflict_markers_and_secret_prefixes(tmp_path, monkeypatch):
         "||||||| base\n"
         "gho_1234567890abcdefgh\n"
         "xoxb-1234567890abcdefgh\n"
-        "-----BEGIN RSA PRIVATE KEY-----\n",
+        "-----BEGIN RSA PRIVATE KEY-----\n"
+        "-----BEGIN PRIVATE KEY-----\n",
         encoding="utf-8",
     )
     pushed = commit_all(tmp_path, "add markers and tokens")
@@ -184,9 +185,11 @@ def test_conflict_markers_and_secret_prefixes(tmp_path, monkeypatch):
     assert "markers.txt:3" in failure.message
     assert "markers.txt:4" in failure.message
     assert "markers.txt:5" in failure.message
+    assert "markers.txt:6" in failure.message
     assert "gho_****" in failure.message
     assert "xoxb****" in failure.message
     assert "-----BEGIN RSA PRIVATE KEY-----" not in failure.message
+    assert "-----BEGIN PRIVATE KEY-----" not in failure.message
     assert "1234567890abcdefgh" not in failure.message
 
 
