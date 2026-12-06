@@ -75,9 +75,7 @@ def test_commit_message_check_reports_all_invalid_subjects(
     assert "NOT READY" in output
 
 
-def test_commit_message_check_is_disabled_by_default(
-    tmp_path, monkeypatch, capsys
-):
+def test_commit_message_check_is_disabled_by_default(tmp_path, monkeypatch, capsys):
     _create_repo(tmp_path)
     _git(tmp_path, "checkout", "-b", "feature")
     _commit(tmp_path, "")
