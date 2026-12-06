@@ -12,13 +12,21 @@ When you run:
 git push
 ```
 
-Git runs the `pre-push` hook before the push.
+Git runs the `pre-push` hook before the push and provides the refs being pushed on standard input. BeforePush checks its normal branch-readiness checks and scans added lines in those pushed ref updates; it does not scan the working tree or unrelated history.
 
 The BeforePush hook runs:
 
 ```bash
-beforepush
+beforepush --pre-push
 ```
+
+The content checks block added conflict markers (`<<<<<<<`, `>>>>>>>`, and `|||||||`) and likely secrets, including AWS access key IDs, common GitHub and Slack token prefixes, and private-key headers. Newly added `.env` and `.env.*` files are also blocked, except `.env.example`, `.env.sample`, and `.env.template`. Credential-like quoted assignments to `password`, `secret`, `api_key`, or `token` are reported as warnings and do not block the push.
+
+To ignore a line-level content finding, include `beforepush: ignore` on that added line. This does not suppress the check for a newly added `.env` file.
+
+Secret detection uses regular expressions to catch common, obvious leaks only. It can miss secrets and produce false positives, and is not a replacement for a dedicated secret scanner.
+
+If a blocking content finding stops the push, fix the finding before pushing. `git push --no-verify` bypasses the hook when an intentional bypass is necessary.
 
 To include diagnostic details when the hook runs, set `BEFOREPUSH_VERBOSE=1` for the push:
 

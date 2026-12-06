@@ -20,6 +20,7 @@ A lightweight CLI that checks whether your Git branch is ready before pushing or
 * Check if the current branch is behind a target branch
 * Show repository and Git-state diagnostics with `--verbose` or `-v`
 * Run checks automatically before git push with a pre-push hook
+* In pre-push hooks, check pushed additions for conflict markers and likely secrets
 * Support custom target branches
 * Warn about newly staged files larger than 5 MB (configurable)
 * Clean terminal output with Rich
@@ -47,6 +48,8 @@ beforepush --target develop
 ```
 
 For detailed usage, including the `--max-file-size` option and Git pre-push hook instructions, see the [documentation](https://alibro005.github.io/beforepush/).
+
+The pre-push hook checks added lines for conflict markers and common obvious secret patterns, and warns about credential-like assignments. Add `beforepush: ignore` to a line to suppress its line-level content findings. Regex-based checks are limited to common obvious leaks and are not a replacement for a dedicated secret scanner.
 
 ## Demo
 

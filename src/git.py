@@ -1,14 +1,23 @@
 import os
+import re
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 
 BEFOREPUSH_HOOK_MARKER = "# Installed by BeforePush"
 
 BEFOREPUSH_HOOK_CONTENT = """#!/bin/sh
 # Installed by BeforePush
-beforepush
+beforepush --pre-push
 exit $?
 """
+
+
+@dataclass(frozen=True)
+class PushedFile:
+    path: str
+    status: str
+    added_lines: tuple[tuple[int, str], ...]
 
 
 def run_git_command(*args: str) -> str:
@@ -24,6 +33,140 @@ def run_git_command(*args: str) -> str:
         raise RuntimeError(result.stderr.strip())
 
     return result.stdout.strip()
+
+
+def get_pushed_file_changes(
+    local_sha: str,
+    remote_sha: str,
+    target: str,
+) -> list[PushedFile]:
+    """Return added lines in each commit introduced by one pushed ref update."""
+    boundary = remote_sha
+    if remote_sha and all(character == "0" for character in remote_sha):
+        merge_base = subprocess.run(
+            ["git", "merge-base", local_sha, target],
+            capture_output=True,
+            check=False,
+        )
+        if merge_base.returncode == 0:
+            boundary = merge_base.stdout.decode().strip()
+        else:
+            boundary = ""
+
+    rev_list_args = ["git", "rev-list", "--topo-order", local_sha]
+    if boundary:
+        rev_list_args.append(f"^{boundary}")
+    commits = subprocess.run(
+        rev_list_args,
+        capture_output=True,
+        check=False,
+    )
+    if commits.returncode != 0:
+        raise RuntimeError(commits.stderr.decode(errors="replace").strip())
+
+    files = []
+    for commit in commits.stdout.decode().splitlines():
+        parents = subprocess.run(
+            ["git", "rev-list", "--parents", "-n", "1", commit],
+            capture_output=True,
+            check=False,
+        )
+        if parents.returncode != 0:
+            raise RuntimeError(parents.stderr.decode(errors="replace").strip())
+        parent_shas = parents.stdout.decode().split()[1:]
+        baseline = parent_shas[0] if parent_shas else _get_empty_tree_hash()
+        files.extend(_get_commit_file_changes(baseline, commit))
+
+    return files
+
+
+def _get_empty_tree_hash() -> str:
+    empty_tree = subprocess.run(
+        ["git", "hash-object", "-t", "tree", "--stdin"],
+        input=b"",
+        capture_output=True,
+        check=False,
+    )
+    if empty_tree.returncode != 0:
+        raise RuntimeError(empty_tree.stderr.decode(errors="replace").strip())
+    return empty_tree.stdout.decode().strip()
+
+
+def _get_commit_file_changes(baseline: str, commit: str) -> list[PushedFile]:
+    changed = subprocess.run(
+        [
+            "git",
+            "diff",
+            "--name-status",
+            "-z",
+            "--no-renames",
+            baseline,
+            commit,
+            "--",
+        ],
+        capture_output=True,
+        check=False,
+    )
+    if changed.returncode != 0:
+        raise RuntimeError(changed.stderr.decode(errors="replace").strip())
+
+    fields = changed.stdout.split(b"\0")
+    if fields and fields[-1] == b"":
+        fields.pop()
+    if len(fields) % 2:
+        raise RuntimeError("Git returned malformed changed-file data.")
+
+    files = []
+    for index in range(0, len(fields), 2):
+        status = fields[index].decode("ascii", errors="replace")
+        path = os.fsdecode(fields[index + 1])
+        if status == "D":
+            files.append(PushedFile(path=path, status=status, added_lines=()))
+            continue
+
+        diff = subprocess.run(
+            [
+                "git",
+                "diff",
+                "--no-ext-diff",
+                "--no-color",
+                "--unified=0",
+                "--no-renames",
+                baseline,
+                commit,
+                "--",
+                f":(literal){path}",
+            ],
+            capture_output=True,
+            check=False,
+        )
+        if diff.returncode != 0:
+            raise RuntimeError(diff.stderr.decode(errors="replace").strip())
+
+        added_lines = []
+        line_number = 0
+        for line in diff.stdout.splitlines():
+            if line.startswith(b"@@ "):
+                match = re.match(rb"@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@", line)
+                if match is None:
+                    raise RuntimeError("Git returned a malformed diff hunk.")
+                line_number = int(match.group(1))
+            elif line_number > 0 and line.startswith(b"+"):
+                added_lines.append(
+                    (line_number, line[1:].decode("utf-8", errors="replace"))
+                )
+                line_number += 1
+            elif line.startswith(b" "):
+                line_number += 1
+
+        files.append(
+            PushedFile(
+                path=path,
+                status=status,
+                added_lines=tuple(added_lines),
+            )
+        )
+    return files
 
 
 def is_git_repository() -> bool:

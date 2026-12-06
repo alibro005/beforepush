@@ -1,6 +1,7 @@
 import time
 
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.text import Text
 
@@ -52,7 +53,7 @@ def print_check(result: CheckResult, animate: bool = True) -> None:
             time.sleep(0.25)
 
     console.print(f"  [{style}]{symbol}[/{style}]  [bold]{result.name}[/bold]")
-    console.print(f"     [dim]{result.message}[/dim]")
+    console.print(f"     [dim]{escape(result.message)}[/dim]")
     console.print()
 
 

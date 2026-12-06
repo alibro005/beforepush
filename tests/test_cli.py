@@ -1,5 +1,6 @@
 import subprocess
 from importlib.metadata import version
+from io import StringIO
 
 import pytest
 
@@ -100,6 +101,24 @@ def test_cli_verbose_environment_for_pre_push_hook(monkeypatch):
 
     assert cli.main() == 0
     assert captured["verbose"] is True
+
+
+def test_cli_pre_push_mode_checks_stdin_updates(monkeypatch):
+    captured = {}
+    monkeypatch.setattr(cli, "run_checks", lambda target, max_file_size: [])
+
+    def fake_check_pushed_content(updates, target):
+        captured["updates"] = updates.read()
+        captured["target"] = target
+        return []
+
+    monkeypatch.setattr(cli, "check_pushed_content", fake_check_pushed_content)
+    monkeypatch.setattr(cli, "display_results", lambda *args, **kwargs: None)
+    monkeypatch.setattr("sys.argv", ["beforepush", "--pre-push", "--target", "develop"])
+    monkeypatch.setattr("sys.stdin", StringIO("ref update\n"))
+
+    assert cli.main() == 0
+    assert captured == {"updates": "ref update\n", "target": "develop"}
 
 
 def test_cli_accepts_max_file_size(monkeypatch):

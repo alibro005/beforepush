@@ -456,3 +456,48 @@ def test_installed_hook_preserves_verbose_environment(tmp_path):
 
     assert result.returncode == 0
     assert marker.read_text(encoding="utf-8") == "1"
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="sh is required")
+def test_installed_hook_passes_pre_push_mode_and_stdin(tmp_path):
+    subprocess.run(
+        ["git", "init"],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    hook_dir = tmp_path / ".git" / "hooks"
+    hook_dir.mkdir(exist_ok=True)
+    hook_path = hook_dir / "pre-push"
+    hook_path.write_text(git.BEFOREPUSH_HOOK_CONTENT, encoding="utf-8")
+
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    marker = tmp_path / "hook-input.txt"
+    fake_beforepush = fake_bin / "beforepush"
+    fake_beforepush.write_text(
+        '#!/bin/sh\nprintf "%s\\n" "$1" > "$BEFOREPUSH_MARKER"\n'
+        'cat >> "$BEFOREPUSH_MARKER"\n',
+        encoding="utf-8",
+    )
+    fake_beforepush.chmod(fake_beforepush.stat().st_mode | 0o111)
+
+    result = subprocess.run(
+        ["sh", str(hook_path)],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "BEFOREPUSH_MARKER": str(marker),
+            "PATH": f"{fake_bin}{os.pathsep}{os.environ['PATH']}",
+        },
+        input="refs/heads/topic local refs/heads/topic remote\n",
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 0
+    assert marker.read_text(encoding="utf-8") == (
+        "--pre-push\nrefs/heads/topic local refs/heads/topic remote\n"
+    )

@@ -4,6 +4,7 @@ import sys
 from importlib.metadata import version
 
 from checks import CheckStatus, run_checks
+from content_checks import check_pushed_content
 from git import install_pre_push_hook, uninstall_pre_push_hook
 from output import display_results
 from sizes import format_file_size, parse_file_size
@@ -57,6 +58,12 @@ def main() -> int:
     )
 
     parser.add_argument(
+        "--pre-push",
+        action="store_true",
+        help=argparse.SUPPRESS,
+    )
+
+    parser.add_argument(
         "--version",
         action="version",
         version=f"beforepush {version('before-push')}",
@@ -90,6 +97,8 @@ def main() -> int:
         )
     else:
         results = run_checks(args.target, args.max_file_size)
+    if args.pre_push:
+        results.extend(check_pushed_content(sys.stdin, args.target))
     display_results(results, args.target, verbose=args.verbose)
 
     return int(any(result.status == CheckStatus.FAIL for result in results))
