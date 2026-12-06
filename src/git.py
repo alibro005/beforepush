@@ -356,7 +356,7 @@ def install_pre_push_hook() -> str:
             content = hook_path.read_text(encoding="utf-8")
             migrated_content, replacements = re.subn(
                 r"(?m)^beforepush(?=\r?$)",
-                "beforepush --pre-push",
+                "beforepush --pre-push || exit $?",
                 content,
                 count=1,
             )

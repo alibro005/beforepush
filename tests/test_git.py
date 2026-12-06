@@ -337,13 +337,59 @@ exit $?
     assert "updated" in message.lower()
     assert hook_path.read_text(encoding="utf-8") == legacy_content.replace(
         "beforepush\n",
-        "beforepush --pre-push\n",
+        "beforepush --pre-push || exit $?\n",
         1,
     )
     assert "my-other-hook\n" in hook_path.read_text(encoding="utf-8")
 
     already_installed = git.install_pre_push_hook()
     assert "already installed" in already_installed.lower()
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="sh is required")
+def test_migrated_hook_propagates_beforepush_failure(tmp_path, monkeypatch):
+    subprocess.run(
+        ["git", "init"],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    hook_path = tmp_path / ".git" / "hooks" / "pre-push"
+    hook_path.write_text(
+        "#!/bin/sh\n"
+        "# Installed by BeforePush\n"
+        "beforepush\n"
+        "my-other-hook\n"
+        "exit $?\n",
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
+
+    git.install_pre_push_hook()
+
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    fake_beforepush = fake_bin / "beforepush"
+    fake_beforepush.write_text("#!/bin/sh\nexit 7\n", encoding="utf-8")
+    fake_beforepush.chmod(fake_beforepush.stat().st_mode | 0o111)
+    fake_other_hook = fake_bin / "my-other-hook"
+    fake_other_hook.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    fake_other_hook.chmod(fake_other_hook.stat().st_mode | 0o111)
+    monkeypatch.setenv(
+        "PATH",
+        f"{fake_bin}{os.pathsep}{os.environ['PATH']}",
+    )
+
+    result = subprocess.run(
+        ["sh", str(hook_path)],
+        cwd=tmp_path,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 7
 
 
 def test_uninstall_pre_push_hook(tmp_path, monkeypatch):
