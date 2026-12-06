@@ -357,11 +357,7 @@ def test_migrated_hook_propagates_beforepush_failure(tmp_path, monkeypatch):
     )
     hook_path = tmp_path / ".git" / "hooks" / "pre-push"
     hook_path.write_text(
-        "#!/bin/sh\n"
-        "# Installed by BeforePush\n"
-        "beforepush\n"
-        "my-other-hook\n"
-        "exit $?\n",
+        "#!/bin/sh\n# Installed by BeforePush\nbeforepush\nmy-other-hook\nexit $?\n",
         encoding="utf-8",
     )
     monkeypatch.chdir(tmp_path)
