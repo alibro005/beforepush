@@ -1,6 +1,8 @@
 import os
 import re
 import subprocess
+import tempfile
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -35,138 +37,135 @@ def run_git_command(*args: str) -> str:
     return result.stdout.strip()
 
 
+_GIT_ESCAPES = {
+    b"a": 7,
+    b"b": 8,
+    b"f": 12,
+    b"n": 10,
+    b"r": 13,
+    b"t": 9,
+    b"v": 11,
+    b'"': 34,
+    b"\\": 92,
+}
+
+
+def _is_zero_sha(sha: str) -> bool:
+    return bool(sha) and all(character == "0" for character in sha)
+
+
+def _unquote_git_path(raw: bytes) -> str:
+    if len(raw) >= 2 and raw[:1] == b'"' and raw[-1:] == b'"':
+
+        def replace(match: re.Match[bytes]) -> bytes:
+            token = match.group(1)
+            if len(token) == 3:
+                return bytes([int(token, 8)])
+            return bytes([_GIT_ESCAPES.get(token, token[0])])
+
+        raw = re.sub(rb"\\([0-7]{3}|.)", replace, raw[1:-1])
+    return os.fsdecode(raw)
+
+
 def get_pushed_file_changes(
-    local_sha: str,
-    remote_sha: str,
+    updates: Iterable[tuple[str, str]],
     target: str,
 ) -> list[PushedFile]:
-    """Return added lines in each commit introduced by one pushed ref update."""
-    boundary = remote_sha
-    if remote_sha and all(character == "0" for character in remote_sha):
-        merge_base = subprocess.run(
-            ["git", "merge-base", local_sha, target],
-            capture_output=True,
-            check=False,
-        )
-        if merge_base.returncode == 0:
-            boundary = merge_base.stdout.decode().strip()
+    """Return added lines for every commit introduced by the pushed ref updates."""
+    include: list[str] = []
+    exclude: list[str] = []
+    for local_sha, remote_sha in updates:
+        if _is_zero_sha(local_sha):  # deleted ref
+            continue
+        include.append(local_sha)
+        if _is_zero_sha(remote_sha):  # new ref: compare against target
+            merge_base = subprocess.run(
+                ["git", "merge-base", local_sha, target],
+                capture_output=True,
+                check=False,
+            )
+            if merge_base.returncode == 0:
+                exclude.append(merge_base.stdout.decode().strip())
         else:
-            boundary = ""
+            exclude.append(remote_sha)
 
-    rev_list_args = ["git", "rev-list", "--topo-order", local_sha]
-    if boundary:
-        rev_list_args.append(f"^{boundary}")
-    commits = subprocess.run(
-        rev_list_args,
-        capture_output=True,
-        check=False,
-    )
-    if commits.returncode != 0:
-        raise RuntimeError(commits.stderr.decode(errors="replace").strip())
+    if not include:
+        return []
 
-    files = []
-    for commit in commits.stdout.decode().splitlines():
-        parents = subprocess.run(
-            ["git", "rev-list", "--parents", "-n", "1", commit],
-            capture_output=True,
-            check=False,
-        )
-        if parents.returncode != 0:
-            raise RuntimeError(parents.stderr.decode(errors="replace").strip())
-        parent_shas = parents.stdout.decode().split()[1:]
-        baseline = parent_shas[0] if parent_shas else _get_empty_tree_hash()
-        files.extend(_get_commit_file_changes(baseline, commit))
+    args = [
+        "git",
+        "-c",
+        "core.quotepath=false",
+        "log",
+        "--topo-order",
+        "--diff-merges=first-parent",
+        "--root",
+        "-p",
+        "--unified=0",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-renames",
+        "--no-prefix",
+        "--format=%x00%H",
+        *include,
+        "--not",
+        *exclude,
+        "--",
+    ]
 
+    with tempfile.TemporaryFile() as stderr:
+        with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=stderr) as proc:
+            assert proc.stdout is not None
+            files = list(_parse_log_stream(proc.stdout))
+        if proc.returncode != 0:
+            stderr.seek(0)
+            raise RuntimeError(stderr.read().decode(errors="replace").strip())
     return files
 
 
-def _get_empty_tree_hash() -> str:
-    empty_tree = subprocess.run(
-        ["git", "hash-object", "-t", "tree", "--stdin"],
-        input=b"",
-        capture_output=True,
-        check=False,
-    )
-    if empty_tree.returncode != 0:
-        raise RuntimeError(empty_tree.stderr.decode(errors="replace").strip())
-    return empty_tree.stdout.decode().strip()
+def _parse_log_stream(stream: Iterable[bytes]) -> Iterator[PushedFile]:
+    path: str | None = None
+    status = "M"
+    added: list[tuple[int, str]] = []
+    line_number = 0
+    in_hunk = False
 
+    for raw in stream:
+        line = raw[:-1] if raw.endswith(b"\n") else raw
+        if line.endswith(b"\r"):
+            line = line[:-1]
 
-def _get_commit_file_changes(baseline: str, commit: str) -> list[PushedFile]:
-    changed = subprocess.run(
-        [
-            "git",
-            "diff",
-            "--name-status",
-            "-z",
-            "--no-renames",
-            baseline,
-            commit,
-            "--",
-        ],
-        capture_output=True,
-        check=False,
-    )
-    if changed.returncode != 0:
-        raise RuntimeError(changed.stderr.decode(errors="replace").strip())
-
-    fields = changed.stdout.split(b"\0")
-    if fields and fields[-1] == b"":
-        fields.pop()
-    if len(fields) % 2:
-        raise RuntimeError("Git returned malformed changed-file data.")
-
-    files = []
-    for index in range(0, len(fields), 2):
-        status = fields[index].decode("ascii", errors="replace")
-        path = os.fsdecode(fields[index + 1])
-        if status == "D":
-            files.append(PushedFile(path=path, status=status, added_lines=()))
+        if line.startswith((b"\0", b"diff --git ")):
+            if path is not None:
+                yield PushedFile(path=path, status=status, added_lines=tuple(added))
+            path, status, added, line_number, in_hunk = None, "M", [], 0, False
+            if line.startswith(b"diff --git "):
+                rest = line[len(b"diff --git ") :]
+                path = _unquote_git_path(rest[: (len(rest) - 1) // 2])
             continue
 
-        diff = subprocess.run(
-            [
-                "git",
-                "diff",
-                "--no-ext-diff",
-                "--no-color",
-                "--unified=0",
-                "--no-renames",
-                baseline,
-                commit,
-                "--",
-                f":(literal){path}",
-            ],
-            capture_output=True,
-            check=False,
-        )
-        if diff.returncode != 0:
-            raise RuntimeError(diff.stderr.decode(errors="replace").strip())
+        if path is None:
+            continue
 
-        added_lines = []
-        line_number = 0
-        for line in diff.stdout.splitlines():
-            if line.startswith(b"@@ "):
-                match = re.match(rb"@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@", line)
-                if match is None:
-                    raise RuntimeError("Git returned a malformed diff hunk.")
-                line_number = int(match.group(1))
-            elif line_number > 0 and line.startswith(b"+"):
-                added_lines.append(
-                    (line_number, line[1:].decode("utf-8", errors="replace"))
-                )
+        if line.startswith(b"@@ "):
+            match = re.match(rb"@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@", line)
+            if match is None:
+                raise RuntimeError("Git returned a malformed diff hunk.")
+            line_number = int(match.group(1))
+            in_hunk = True
+        elif in_hunk:
+            if line.startswith(b"+"):
+                added.append((line_number, line[1:].decode("utf-8", errors="replace")))
                 line_number += 1
             elif line.startswith(b" "):
                 line_number += 1
+        elif line.startswith(b"new file mode"):
+            status = "A"
+        elif line.startswith(b"deleted file mode"):
+            status = "D"
 
-        files.append(
-            PushedFile(
-                path=path,
-                status=status,
-                added_lines=tuple(added_lines),
-            )
-        )
-    return files
+    if path is not None:
+        yield PushedFile(path=path, status=status, added_lines=tuple(added))
 
 
 def is_git_repository() -> bool:

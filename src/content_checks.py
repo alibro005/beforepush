@@ -30,15 +30,13 @@ def _is_new_env_file(path: str, status: str) -> bool:
     )
 
 
-def _check_update(
-    local_sha: str,
-    remote_sha: str,
-    target: str,
+def _check_files(
+    files: list[git.PushedFile],
 ) -> tuple[list[str], list[str]]:
     blocking: list[str] = []
     warnings: list[str] = []
 
-    for file in git.get_pushed_file_changes(local_sha, remote_sha, target):
+    for file in files:
         if _is_new_env_file(file.path, file.status):
             blocking.append(
                 f"{file.path}: newly added environment file; "
@@ -85,6 +83,7 @@ def check_pushed_content(updates: TextIO, target: str) -> list[CheckResult]:
     blocking: list[str] = []
     warnings: list[str] = []
 
+    ref_updates: list[tuple[str, str]] = []
     try:
         for line in updates:
             fields = line.split()
@@ -92,18 +91,11 @@ def check_pushed_content(updates: TextIO, target: str) -> list[CheckResult]:
                 continue
             if len(fields) != 4:
                 raise RuntimeError("Git supplied a malformed pre-push ref update.")
-
             _, local_sha, _, remote_sha = fields
-            if local_sha and all(character == "0" for character in local_sha):
-                continue
-
-            update_blocking, update_warnings = _check_update(
-                local_sha,
-                remote_sha,
-                target,
-            )
-            blocking.extend(update_blocking)
-            warnings.extend(update_warnings)
+            ref_updates.append((local_sha, remote_sha))
+        blocking, warnings = _check_files(
+            git.get_pushed_file_changes(ref_updates, target)
+        )
     except (OSError, RuntimeError) as error:
         return [
             CheckResult(

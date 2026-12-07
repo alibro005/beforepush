@@ -51,6 +51,11 @@ For detailed usage, including the `--max-file-size` option and Git pre-push hook
 
 The pre-push hook checks added lines for conflict markers and common obvious secret patterns, and warns about credential-like assignments. Add `beforepush: ignore` to a line to suppress its line-level content findings. Regex-based checks are limited to common obvious leaks and are not a replacement for a dedicated secret scanner.
 
+## Requirements
+
+- Python 3.10 or newer
+- Git 2.31 or newer (the pre-push content checks use `git log --diff-merges`)
+
 ## Demo
 
 ![beforepush](https://raw.githubusercontent.com/alibro005/beforepush/main/docs/assets/demo.gif)

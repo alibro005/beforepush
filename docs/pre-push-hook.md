@@ -4,6 +4,8 @@ BeforePush can run automatically before `git push` using a Git `pre-push` hook.
 
 Instead of running `beforepush` manually before every push, you can let BeforePush manage the hook for you.
 
+The pre-push content checks require Git 2.31 or newer.
+
 ## How It Works
 
 When you run:
