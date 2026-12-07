@@ -1,14 +1,25 @@
 import os
+import re
 import subprocess
+import tempfile
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
 from pathlib import Path
 
 BEFOREPUSH_HOOK_MARKER = "# Installed by BeforePush"
 
 BEFOREPUSH_HOOK_CONTENT = """#!/bin/sh
 # Installed by BeforePush
-beforepush
+beforepush --pre-push
 exit $?
 """
+
+
+@dataclass(frozen=True)
+class PushedFile:
+    path: str
+    status: str
+    added_lines: tuple[tuple[int, str], ...]
 
 
 def run_git_command(*args: str) -> str:
@@ -24,6 +35,137 @@ def run_git_command(*args: str) -> str:
         raise RuntimeError(result.stderr.strip())
 
     return result.stdout.strip()
+
+
+_GIT_ESCAPES = {
+    b"a": 7,
+    b"b": 8,
+    b"f": 12,
+    b"n": 10,
+    b"r": 13,
+    b"t": 9,
+    b"v": 11,
+    b'"': 34,
+    b"\\": 92,
+}
+
+
+def _is_zero_sha(sha: str) -> bool:
+    return bool(sha) and all(character == "0" for character in sha)
+
+
+def _unquote_git_path(raw: bytes) -> str:
+    if len(raw) >= 2 and raw[:1] == b'"' and raw[-1:] == b'"':
+
+        def replace(match: re.Match[bytes]) -> bytes:
+            token = match.group(1)
+            if len(token) == 3:
+                return bytes([int(token, 8)])
+            return bytes([_GIT_ESCAPES.get(token, token[0])])
+
+        raw = re.sub(rb"\\([0-7]{3}|.)", replace, raw[1:-1])
+    return os.fsdecode(raw)
+
+
+def get_pushed_file_changes(
+    updates: Iterable[tuple[str, str]],
+    target: str,
+) -> list[PushedFile]:
+    """Return added lines for every commit introduced by the pushed ref updates."""
+    include: list[str] = []
+    exclude: list[str] = []
+    for local_sha, remote_sha in updates:
+        if _is_zero_sha(local_sha):  # deleted ref
+            continue
+        include.append(local_sha)
+        if _is_zero_sha(remote_sha):  # new ref: compare against target
+            merge_base = subprocess.run(
+                ["git", "merge-base", local_sha, target],
+                capture_output=True,
+                check=False,
+            )
+            if merge_base.returncode == 0:
+                exclude.append(merge_base.stdout.decode().strip())
+        else:
+            exclude.append(remote_sha)
+
+    if not include:
+        return []
+
+    args = [
+        "git",
+        "-c",
+        "core.quotepath=false",
+        "log",
+        "--topo-order",
+        "--diff-merges=first-parent",
+        "--root",
+        "-p",
+        "--unified=0",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-renames",
+        "--no-prefix",
+        "--format=%x00%H",
+        *include,
+        "--not",
+        *exclude,
+        "--",
+    ]
+
+    with tempfile.TemporaryFile() as stderr:
+        with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=stderr) as proc:
+            assert proc.stdout is not None
+            files = list(_parse_log_stream(proc.stdout))
+        if proc.returncode != 0:
+            stderr.seek(0)
+            raise RuntimeError(stderr.read().decode(errors="replace").strip())
+    return files
+
+
+def _parse_log_stream(stream: Iterable[bytes]) -> Iterator[PushedFile]:
+    path: str | None = None
+    status = "M"
+    added: list[tuple[int, str]] = []
+    line_number = 0
+    in_hunk = False
+
+    for raw in stream:
+        line = raw[:-1] if raw.endswith(b"\n") else raw
+        if line.endswith(b"\r"):
+            line = line[:-1]
+
+        if line.startswith((b"\0", b"diff --git ")):
+            if path is not None:
+                yield PushedFile(path=path, status=status, added_lines=tuple(added))
+            path, status, added, line_number, in_hunk = None, "M", [], 0, False
+            if line.startswith(b"diff --git "):
+                rest = line[len(b"diff --git ") :]
+                path = _unquote_git_path(rest[: (len(rest) - 1) // 2])
+            continue
+
+        if path is None:
+            continue
+
+        if line.startswith(b"@@ "):
+            match = re.match(rb"@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@", line)
+            if match is None:
+                raise RuntimeError("Git returned a malformed diff hunk.")
+            line_number = int(match.group(1))
+            in_hunk = True
+        elif in_hunk:
+            if line.startswith(b"+"):
+                added.append((line_number, line[1:].decode("utf-8", errors="replace")))
+                line_number += 1
+            elif line.startswith(b" "):
+                line_number += 1
+        elif line.startswith(b"new file mode"):
+            status = "A"
+        elif line.startswith(b"deleted file mode"):
+            status = "D"
+
+    if path is not None:
+        yield PushedFile(path=path, status=status, added_lines=tuple(added))
 
 
 def is_git_repository() -> bool:
@@ -210,6 +352,16 @@ def install_pre_push_hook() -> str:
 
     if hook_path.exists():
         if is_beforepush_hook(hook_path):
+            content = hook_path.read_text(encoding="utf-8")
+            migrated_content, replacements = re.subn(
+                r"(?m)^beforepush(?=\r?$)",
+                "beforepush --pre-push || exit $?",
+                content,
+                count=1,
+            )
+            if replacements:
+                hook_path.write_text(migrated_content, encoding="utf-8")
+                return f"BeforePush pre-push hook updated at {hook_path}."
             return "BeforePush pre-push hook is already installed."
 
         return (
