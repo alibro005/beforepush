@@ -1,5 +1,3 @@
-import time
-
 from rich.console import Console
 from rich.markup import escape
 from rich.panel import Panel
@@ -41,16 +39,9 @@ def get_check_display(result: CheckResult) -> tuple[str, str]:
     return "✗", "red"
 
 
-def print_check(result: CheckResult, animate: bool = True) -> None:
+def print_check(result: CheckResult) -> None:
     """Print a single check result."""
     symbol, style = get_check_display(result)
-
-    if animate and console.is_terminal:
-        with console.status(
-            f"  [dim]Checking {result.name.lower()}...[/dim]",
-            spinner="dots",
-        ):
-            time.sleep(0.25)
 
     console.print(f"  [{style}]{symbol}[/{style}]  [bold]{result.name}[/bold]")
     console.print(f"     [dim]{escape(result.message)}[/dim]")
@@ -120,10 +111,8 @@ def print_results(
     console.print("  [bold]Checks[/bold]")
     console.print()
 
-    animate = console.is_terminal
-
     for result in results:
-        print_check(result, animate=animate)
+        print_check(result)
 
     print_summary(results)
 
@@ -152,13 +141,6 @@ def display_results(
 ) -> None:
     """Display the complete check report."""
     print_header(target)
-
-    if console.is_terminal:
-        with console.status(
-            "[bold cyan]Running checks...[/bold cyan]",
-            spinner="dots",
-        ):
-            time.sleep(0.5)
 
     print_results(results)
 
