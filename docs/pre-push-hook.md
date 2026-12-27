@@ -109,6 +109,7 @@ This bypasses Git's pre-push hook for that push.
 Git hooks are local to each repository and are not included when the repository is pushed to GitHub. Each user who wants to use the BeforePush hook must install it locally.
 
 The `beforepush` command must be installed and available in the user's `PATH` when Git runs the hook.
+On Linux and macOS, Git runs the installed `#!/bin/sh` hook directly; the project tests this behavior with a local Git push in its Ubuntu CI job.
 
 For example:
 

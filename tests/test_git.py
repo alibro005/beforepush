@@ -314,6 +314,67 @@ def test_install_pre_push_hook_is_idempotent(tmp_path, monkeypatch):
     assert "already installed" in message.lower()
 
 
+@pytest.mark.skipif(shutil.which("sh") is None, reason="sh is required")
+def test_git_push_runs_installed_hook_and_blocks_findings(tmp_path, monkeypatch):
+    remote = tmp_path / "remote.git"
+    repository = tmp_path / "repository"
+    repository.mkdir()
+
+    def run_git(*args, check=True):
+        return subprocess.run(
+            ["git", *args],
+            cwd=repository,
+            check=check,
+            capture_output=True,
+            text=True,
+        )
+
+    subprocess.run(
+        ["git", "init", "--bare", "--initial-branch=main", str(remote)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    run_git("init", "--initial-branch=main")
+    for key, value in (
+        ("user.name", "Test User"),
+        ("user.email", "test@example.com"),
+        ("commit.gpgsign", "false"),
+    ):
+        run_git("config", key, value)
+
+    (repository / "baseline.txt").write_text("baseline\n", encoding="utf-8")
+    run_git("add", "baseline.txt")
+    run_git("commit", "-m", "baseline")
+    run_git("remote", "add", "origin", str(remote))
+    run_git("push", "--set-upstream", "origin", "main")
+    run_git("switch", "-c", "topic")
+
+    monkeypatch.chdir(repository)
+    git.install_pre_push_hook()
+
+    (repository / "change.txt").write_text("safe change\n", encoding="utf-8")
+    run_git("add", "change.txt")
+    run_git("commit", "-m", "safe change")
+    run_git("push", "--set-upstream", "origin", "topic")
+    pushed_commit = run_git(
+        "--git-dir", str(remote), "rev-parse", "refs/heads/topic"
+    ).stdout.strip()
+
+    (repository / "change.txt").write_text("<<<<<<< conflict\n", encoding="utf-8")
+    run_git("add", "change.txt")
+    run_git("commit", "-m", "add conflict marker")
+
+    result = run_git("push", "origin", "topic", check=False)
+    remote_commit = run_git(
+        "--git-dir", str(remote), "rev-parse", "refs/heads/topic"
+    ).stdout.strip()
+
+    assert result.returncode != 0
+    assert "conflict marker added" in result.stdout + result.stderr
+    assert remote_commit == pushed_commit
+
+
 def test_install_pre_push_hook_migrates_existing_legacy_hook(tmp_path, monkeypatch):
     subprocess.run(
         ["git", "init"],
