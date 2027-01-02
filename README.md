@@ -3,6 +3,7 @@
 [![PyPI version](https://img.shields.io/pypi/v/before-push.svg)](https://pypi.org/project/before-push/)
 [![Python versions](https://img.shields.io/pypi/pyversions/before-push.svg)](https://pypi.org/project/before-push/)
 [![PyPI Downloads](https://img.shields.io/pypi/dm/before-push)](https://pypistats.org/packages/before-push)
+[![GitHub stars](https://img.shields.io/github/stars/alibro005/beforepush)](https://github.com/alibro005/beforepush/stargazers)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Tests](https://github.com/alibro005/beforepush/actions/workflows/test.yml/badge.svg)](https://github.com/alibro005/beforepush/actions/workflows/test.yml)
 
@@ -21,8 +22,6 @@
   <a href="https://pypi.org/project/before-push/">PyPI</a> ·
   <a href="https://github.com/alibro005/beforepush/issues">Report an Issue</a>
 </p>
-
----
 
 ## Demo
 
@@ -51,7 +50,7 @@ BeforePush brings these checks into one simple command and can automatically run
 
 - Automatically run checks before `git push` using a Git pre-push hook.
 - Check pushed additions for merge conflict markers.
-- Detect common obvious secret patterns.
+- Detect common patterns associated with accidentally exposed secrets.
 - Warn about credential-like assignments.
 - Warn about newly staged files exceeding the configurable size limit (5 MB by default).
 
@@ -124,6 +123,18 @@ Whether it's reporting bugs, suggesting improvements, or submitting code, your c
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, testing instructions, and contribution guidelines.
 
+## Star History
+
+<p align="center">
+  <a href="https://www.star-history.com/#alibro005/beforepush&Date">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=alibro005/beforepush&type=Date&theme=dark" />
+      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=alibro005/beforepush&type=Date" />
+      <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=alibro005/beforepush&type=Date" />
+    </picture>
+  </a>
+</p>
+
 ## Contributors
 
 Thanks to everyone who contributes to BeforePush! ❤️
@@ -131,6 +142,7 @@ Thanks to everyone who contributes to BeforePush! ❤️
 <a href="https://github.com/alibro005/beforepush/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=alibro005/beforepush&v=2" />
 </a>
+
 
 ## Scope
 
